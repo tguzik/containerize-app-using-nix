@@ -48,6 +48,13 @@
     # Basics
     gitlint.enable = true;
     no-commit-to-branch.enable = false;
+    trim-trailing-whitespace.enable = true;
+
+    # Avoid unintentional leeks (is it overkill? sure. do we trim the list? heck no.)
+    detect-aws-credentials.enable = true;
+    detect-private-keys.enable = true;
+    gitleaks.enable = true;
+    ripsecrets.enable = true;
     trufflehog.enable = true;
 
     # Keep nix files nice and tidy
