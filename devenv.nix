@@ -35,8 +35,9 @@
         # GitHub Actions blocks podman fetched through Nix from running any containers, but does not block the podman
         # shipped with the `ubuntu-latest` runner itself. We still want to ensure we have podman available, so we are
         # fetching it only for local development.
-        packages = [
-          pkgs.podman # https://podman.io/ # Program for managing pods, containers and container images
+        packages = with pkgs; [
+          gh # https://cli.github.com/ # GitHub CLI tool
+          podman # https://podman.io/ # Program for managing pods, containers and container images
         ];
       };
     github-actions.module = {
