@@ -17,7 +17,6 @@
   # https://search.nixos.org/packages
   packages = with pkgs; [
     git
-    gnupg
     go-task # https://taskfile.dev/ # Task runner / simpler Make alternative written in Go
     sbomnix # https://github.com/tiiuae/sbomnix # Utilities to help with software supply chain challenges on nix targets
 
@@ -35,8 +34,10 @@
         # GitHub Actions blocks podman fetched through Nix from running any containers, but does not block the podman
         # shipped with the `ubuntu-latest` runner itself. We still want to ensure we have podman available, so we are
         # fetching it only for local development.
-        packages = [
-          pkgs.podman # https://podman.io/ # Program for managing pods, containers and container images
+        packages = with pkgs; [
+          gh # https://cli.github.com/ # GitHub CLI tool
+          gnupg
+          podman # https://podman.io/ # Program for managing pods, containers and container images
         ];
       };
     github-actions.module = {
