@@ -10,14 +10,12 @@ vars:
   APP_BINARY_NAME: app.bin
   APP_CONFIG_FILE: fake-config-file.conf
   APP_CONTAINER_NAME: container-with-our-super-secret-application
-  APP_VERSION:
-    # Make the version unique in each run, just to make sure we to rebuild the derivation upon each invocation of
-    # the task in question. This makes writing this recipe much easier, but in the end is not strictly required.
-    sh: |
-      echo "1.0-$(date --utc +'%Y%m%d-%H%M%S')-$(git rev-parse --short HEAD)"
-
-  DERIVATION_APP_OUT_LINK: regular-derivation-result
-  DERIVATION_CONTAINER_OUT_LINK: container-image.tar.gz
+  APP_VERSION: 1.0-placeholder-version-number
+  IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
+  APP_DERIVATION_LINK_NAME: regular-derivation-result
+  APP_DERIVATION_PATH: "target/{{ .APP_DERIVATION_LINK_NAME }}"
+  CONTAINER_DERIVATION_LINK_NAME: container-image.tar.gz
+  CONTAINER_DERIVATION_PATH: "target/{{ .CONTAINER_DERIVATION_LINK_NAME }}"
   NIX_BUILD_FLAGS: >-
     --argstr appVersion {{ .APP_VERSION | shellQuote }}
     --argstr appBinary {{ .APP_BINARY_NAME | shellQuote }}
@@ -36,29 +34,45 @@ tasks:
     aliases:
       - ci
     cmds:
-      - task: prepare
-      - task: app:build
-      - task: app:run
-      - task: nix:copy-files
-      - task: nix:app:derive
-      - task: nix:app:sbom
-      - task: nix:app:run
-      - task: nix:container:derive
-      - task: nix:container:run
+      - task: build
+      - task: test
       - cmd: echo Workflow completed.
 
-  clean:
-    desc: Clean up artifacts
-    cmds:
-      - cmd: git clean -fdx target/
-
-  prepare:
-    desc: Prepare for build
+  build:
+    desc: Build the application, its derivation and derive the container image
     cmds:
       - task: clean
       - cmd: mkdir -p target/build/
+      - task: build:app
+      - task: build:copy-files
+      - task: build:app:derive
+      - task: build:internal:sbom-for-derivation
+        vars:
+          TARGET_DERIVATION: "{{ .APP_DERIVATION_PATH }}"
+          OUTPUT_DIR: "target/sbom-app"
+      - task: build:container:derive
+      - task: build:internal:sbom-for-derivation
+        vars:
+          TARGET_DERIVATION: "{{ .CONTAINER_DERIVATION_PATH }}"
+          OUTPUT_DIR: "target/sbom-container"
 
-  app:build:
+  build:internal:sbom-for-derivation:
+    internal: true
+    desc: Generate SBOM for given derivation
+    requires:
+      vars:
+        - TARGET_DERIVATION
+        - OUTPUT_DIR
+    vars:
+      SBOM_CDX: "{{ .OUTPUT_DIR }}/sbom.cdx.json"
+      SBOM_CSV: "{{ .OUTPUT_DIR }}/sbom.csv"
+      SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
+    cmds:
+      - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
+      - cmd: sbomnix {{ .TARGET_DERIVATION | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
+
+  build:app:
+    internal: true
     desc: Build the sample application
     sources:
       - "src/*.c"
@@ -72,16 +86,8 @@ tasks:
       - cmd: gcc -Wall -Wextra -Werror  -ldl  -o {{ .LOCAL_BINARY | shellQuote }}  src/fake-app.c
       - cmd: cp  src/{{ .APP_CONFIG_FILE | shellQuote }}  target/build/
 
-  app:run:
-    desc: Run the fake application to test that it works
-    cmds:
-      - task: print-elf-info
-        vars:
-          ELF_BINARY: "target/build/{{ .APP_BINARY_NAME }}"
-
-      - cmd: cd target/build/ && ./{{ .APP_BINARY_NAME | shellQuote }}
-
-  nix:copy-files:
+  build:copy-files:
+    internal: true
     desc: Copy Nix files describing derivations
     sources:
       - "src/*.nix"
@@ -90,107 +96,123 @@ tasks:
     cmds:
       - cmd: cp  src/*.nix  target/
 
-  nix:app:derive:
+  build:app:derive:
     # Technically this step can be skipped - we could jump straight to building the container, however it allows us to
     # test out the derivation build before building the container, isolating problematic stage.
+    internal: true
     desc: Uses Nix to package the application into a regular derivation, without producing a container yet.
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
     dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .DERIVATION_APP_OUT_LINK | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .APP_DERIVATION_LINK_NAME | shellQuote }}
 
-  nix:app:sbom:
-    # This step can be skipped if you do not need to generate Software-Bill-Of-Materials file
-    desc: Generate SBOM of the application's derivation
-    cmds:
-      - cmd: mkdir -p target/sbom/
-      - cmd: cd target/sbom/ && sbomnix ../{{ .DERIVATION_APP_OUT_LINK | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Contents of sbom.cdx.json"
-          cat target/sbom/sbom.cdx.json
-          echo
-          echo "::endgroup::"
-          echo "::group::Contents of sbom.spdx.json"
-          cat target/sbom/sbom.cdx.json
-          echo
-          echo "::endgroup::"
-
-  nix:app:run:
-    desc: Print some information about the transformed binary and run it
-    vars:
-      LOCAL_DERIVATION: "target/{{ .DERIVATION_APP_OUT_LINK }}"
-      LOCAL_WRAPPER_SCRIPT: "{{ .LOCAL_DERIVATION }}/bin/{{ .APP_BINARY_NAME }}-wrapper"
-      LOCAL_BINARY_IN_LIBEXEC: "{{ .LOCAL_DERIVATION }}/libexec/{{ .APP_BINARY_NAME }}"
-    cmds:
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Debug information"
-          echo "Closure linked by {{ .LOCAL_DERIVATION }} has following contents:"
-
-      - cmd: nix path-info --pretty --human-readable --recursive --closure-size {{ .LOCAL_DERIVATION | shellQuote }}
-      - task: print-elf-info
-        vars:
-          ELF_BINARY: "{{ .LOCAL_BINARY_IN_LIBEXEC }}"
-
-      - silent: true
-        cmd: echo -e ' ---- \nRunning the wrapper results in:'
-
-      - cmd: ./{{ .LOCAL_WRAPPER_SCRIPT | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo " ---- "
-          echo "::endgroup::"
-
-  nix:container:derive:
+  build:container:derive:
+    internal: true
     desc: Use Nix to package the application into a container image.
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
     dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage2-derivation-building-container.nix  --out-link {{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage2-derivation-building-container.nix  --out-link {{ .CONTAINER_DERIVATION_LINK_NAME | shellQuote }}
 
-  nix:container:run:
-    desc: Load the container image, run it and remove it from local storage afterwards
-    vars:
-      CONTAINER_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
+  test:
+    desc: Run the native application, its derived version and then run the derived container image
     cmds:
-      - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
-      - defer: podman image rm  {{ .CONTAINER_ID | shellQuote }}
-      - cmd: podman images  {{ .APP_CONTAINER_NAME | shellQuote }}
-      - cmd: podman run --rm  {{ .CONTAINER_ID }}
-      - cmd: podman run --rm  {{ .CONTAINER_ID }} ls -lah /app
+      - task: test:app:run-raw
+      - task: test:app:run-derived
+      - task: test:container:run
+
+  test:app:run-raw:
+    desc: Run the fake application to test that it works
+    cmds:
+      - task: print-elf-info
+        vars:
+          ELF_BINARY: "target/build/{{ .APP_BINARY_NAME }}"
+      - cmd: cd target/build/ && ./{{ .APP_BINARY_NAME | shellQuote }}
+
+  test:app:run-derived:
+    desc: Print some information about the transformed binary and run it
+    vars:
+      LOCAL_WRAPPER_SCRIPT: "{{ .APP_DERIVATION_PATH }}/bin/{{ .APP_BINARY_NAME }}-wrapper"
+      LOCAL_BINARY_IN_LIBEXEC: "{{ .APP_DERIVATION_PATH }}/libexec/{{ .APP_BINARY_NAME }}"
+    cmds:
+      - cmd: echo "\n::group::Debug information\nClosure linked by {{ .APP_DERIVATION_PATH }} has following contents:"
+        silent: true
+      - cmd: nix path-info --pretty --human-readable --recursive --closure-size {{ .APP_DERIVATION_PATH | shellQuote }}
+      - task: print-elf-info
+        vars:
+          ELF_BINARY: "{{ .LOCAL_BINARY_IN_LIBEXEC }}"
+      - cmd: echo -e ' ---- \nRunning the wrapper results in:'
+        silent: true
+      - cmd: ./{{ .LOCAL_WRAPPER_SCRIPT | shellQuote }}
+      - cmd: echo -e "\n ---- \n::endgroup::"
+        silent: true
+
+  test:container:run:
+    internal: true
+    desc: Load the container image, run it and remove it from local storage afterwards
+    cmds:
+      - task: container:load
+        vars:
+          IMAGE_TARBALL: "{{ .CONTAINER_DERIVATION_PATH }}"
+      - defer:
+          task: container:remove
+          vars:
+            IMAGE_ID: "{{ .IMAGE_ID }}"
+      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }}
+      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }} ls -lah /app
+
+  clean:
+    desc: Clean up artifacts
+    cmds:
+      - cmd: git clean -fdx target/
+
+  container:load:
+    desc: Loads built container image into Podman context
+    vars:
+      # Use a default value, but at the same time allow the variable to be overwritten from command line using an
+      # idiomatic name
+      IMAGE_TARBALL: "{{ .CONTAINER_DERIVATION_PATH }}"
+    cmds:
+      - cmd: podman load --input {{ .IMAGE_TARBALL | shellQuote }}
+
+  container:remove:
+    desc: Removes working copy of the container image from Podman's context
+    requires:
+      vars:
+        - IMAGE_ID
+    cmds:
+      - cmd: podman image rm  {{ .IMAGE_ID | shellQuote }}
+
+  container:inspect:
+    desc: Print information about the container image
+    cmds:
+      - cmd: podman image inspect {{ .IMAGE_ID | shellQuote }}
+      - cmd: podman image tree {{ .IMAGE_ID | shellQuote }}
+      - cmd: podman image history {{ .IMAGE_ID | shellQuote }}
 
   print-elf-info:
     internal: true
-    silent: true
     desc: Print technical details of a specified ELF binary
     preconditions:
       - sh: command -v ldd
         msg: ldd command not found, ensure you are in the devenv shell.
-
       - sh: command -v readelf
         msg: readelf command not found, ensure you are in the devenv shell.
-
       - sh: test -f {{ .ELF_BINARY | shellQuote }}
         msg: The ELF binary at '{{ .ELF_BINARY }}' does not exist.
     cmds:
       - cmd: |
-          echo
-          echo "::group::Details about ELF binary"
+          echo -e "\nDetails about ELF binary\n========================"
           echo "Binary: {{ .ELF_BINARY }}"
           echo "Static linking information:"
           ldd {{ .ELF_BINARY | shellQuote }}
-          echo
-          echo "Dynamic section:"
+          echo -e "\nDynamic section:"
           readelf --lint --dynamic  {{ .ELF_BINARY | shellQuote }}
           echo
-          echo "::endgroup::"
+        silent: true
 
 # eof
