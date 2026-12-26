@@ -65,7 +65,7 @@ jobs:
           echo "::group::Container image details"
           podman container ls
           podman image ls
-          task container:inspect APP_VERSION="${LOCAL_VERSION}"
+          task container:load container:inspect APP_VERSION="${LOCAL_VERSION}"
           echo "::endgroup::"
 
           echo "::group::Contents of target/sbom-app/ directory:"
