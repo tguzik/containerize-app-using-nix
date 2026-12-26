@@ -67,7 +67,7 @@ tasks:
     cmds:
       - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
       - cmd: |
-          sbomnix target/{{ .DERIVATION_APP_OUT_LINK | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
+          sbomnix {{ .TARGET_DERIVATION | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
 
   build:app:
     internal: true
@@ -161,17 +161,17 @@ tasks:
   test:container:run:
     desc: Load the container image, run it and remove it from local storage afterwards
     vars:
-      CONTAINER_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
+      IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
     cmds:
       - task: container:load
         vars:
-          CONTAINER_ID: "{{ .CONTAINER_ID }}"
+          IMAGE_TARBALL: "target/{{ .DERIVATION_CONTAINER_OUT_LINK }}"
       - defer:
           task: container:remove
           vars:
-            CONTAINER_ID: "{{ .CONTAINER_ID }}"
-      - cmd: podman run --rm  {{ .CONTAINER_ID | shellQuote }}
-      - cmd: podman run --rm  {{ .CONTAINER_ID | shellQuote }} ls -lah /app
+            IMAGE_ID: "{{ .IMAGE_ID }}"
+      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }}
+      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }} ls -lah /app
 
   clean:
     desc: Clean up artifacts
@@ -180,17 +180,19 @@ tasks:
 
   container:load:
     desc: Loads built container image into Podman context
-    deps:
-      - build
+    requires:
+      vars:
+        - IMAGE_TARBALL
     cmds:
-      - cmd: podman load --input target/{{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
+      - cmd: podman load --input {{ .IMAGE_TARBALL | shellQuote }}
 
   container:remove:
     desc: Removes working copy of the container image from Podman's context
-    vars:
-      CONTAINER_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
+    requires:
+      vars:
+        - IMAGE_ID
     cmds:
-      - cmd: podman image rm  {{ .CONTAINER_ID | shellQuote }}
+      - cmd: podman image rm  {{ .IMAGE_ID | shellQuote }}
 
   container:inspect:
     desc: Print information about the container image
@@ -200,10 +202,6 @@ tasks:
       - cmd: podman image inspect {{ .IMAGE_ID | shellQuote }}
       - cmd: podman image tree {{ .IMAGE_ID | shellQuote }}
       - cmd: podman image history {{ .IMAGE_ID | shellQuote }}
-
-  compute-version-number:
-    cmds:
-      - cmd: echo -n "1.0-$(date --utc '+%Y%m%d-%H%M%S')-$(git rev-parse --short HEAD)"
 
   print-elf-info:
     internal: true
@@ -220,15 +218,12 @@ tasks:
         msg: The ELF binary at '{{ .ELF_BINARY }}' does not exist.
     cmds:
       - cmd: |
-          echo
-          echo "::group::Details about ELF binary"
+          echo -e "\nDetails about ELF binary\n========================"
           echo "Binary: {{ .ELF_BINARY }}"
           echo "Static linking information:"
           ldd {{ .ELF_BINARY | shellQuote }}
-          echo
-          echo "Dynamic section:"
+          echo -e "\nDynamic section:"
           readelf --lint --dynamic  {{ .ELF_BINARY | shellQuote }}
           echo
-          echo "::endgroup::"
 
 # eof
