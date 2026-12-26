@@ -109,6 +109,7 @@ tasks:
       - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .APP_DERIVATION_LINK_NAME | shellQuote }}
 
   build:container:derive:
+    internal: true
     desc: Use Nix to package the application into a container image.
     env:
       # The placeholder application in this application is marked to have unfree license
@@ -151,6 +152,7 @@ tasks:
         silent: true
 
   test:container:run:
+    internal: true
     desc: Load the container image, run it and remove it from local storage afterwards
     cmds:
       - task: container:load
