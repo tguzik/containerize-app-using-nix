@@ -44,8 +44,44 @@ jobs:
       - name: Run devenv test
         run: devenv test
 
+      - name: Compute version number
+        shell: devenv shell bash -- -e {0}
+        run: |
+          SELECTED_VERSION=$(task compute-version-number)
+          echo "Selected version number: ${SELECTED_VERSION}"
+          echo "EFFECTIVE_VERSION=${SELECTED_VERSION}" >> "$GITHUB_ENV"
+
       - name: Run tasks
         shell: devenv --profile github-actions shell bash -- -e {0}
-        run: task ci
+        env:
+          LOCAL_VERSION: ${{ env.EFFECTIVE_VERSION }}
+        run: task ci APP_VERSION="${LOCAL_VERSION}"
+
+      - name: Describe created artifacts
+        shell: devenv --profile github-actions shell bash -- -e {0}
+        env:
+          LOCAL_VERSION: ${{ env.EFFECTIVE_VERSION }}
+        run: |
+          echo "::group::Container image details"
+          podman container ls
+          podman image ls
+          task container:inspect APP_VERSION="${LOCAL_VERSION}"
+          echo "::endgroup::"
+
+          echo "::group::Contents of target/sbom-app/ directory:"
+          ls -lah target/sbom-app/
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.cdx.json"
+          cat target/sbom/sbom.cdx.json
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.csv"
+          cat target/sbom/sbom.csv
+          echo "::endgroup::"
+
+          echo "::group::Contents of sbom.spdx.json"
+          cat target/sbom/sbom.spdx.json
+          echo "::endgroup::"
 
 # eof
