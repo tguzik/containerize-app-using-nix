@@ -11,8 +11,13 @@ vars:
   APP_CONFIG_FILE: fake-config-file.conf
   APP_CONTAINER_NAME: container-with-our-super-secret-application
   APP_VERSION: 1.0-placeholder-version-number
-  DERIVATION_APP_OUT_LINK: regular-derivation-result
-  DERIVATION_CONTAINER_OUT_LINK: container-image.tar.gz
+  IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
+  APP_DERIVATION_LINK_NAME: regular-derivation-result
+  APP_DERIVATION_PATH: "target/{{ .APP_DERIVATION_LINK_NAME }}"
+  CONTAINER_DERIVATION_LINK_NAME: container-image.tar.gz
+  CONTAINER_DERIVATION_PATH: "target/{{ .CONTAINER_DERIVATION_LINK_NAME }}"
+
+
   NIX_BUILD_FLAGS: >-
     --argstr appVersion {{ .APP_VERSION | shellQuote }}
     --argstr appBinary {{ .APP_BINARY_NAME | shellQuote }}
@@ -45,12 +50,12 @@ tasks:
       - task: build:app:derive
       - task: build:internal:sbom-for-derivation
         vars:
-          TARGET_DERIVATION: "target/{{ .DERIVATION_APP_OUT_LINK }}"
+          TARGET_DERIVATION: "{{ .APP_DERIVATION_PATH }}"
           OUTPUT_DIR: "target/sbom-app"
       - task: build:container:derive
       - task: build:internal:sbom-for-derivation
         vars:
-          TARGET_DERIVATION: "target/{{ .DERIVATION_CONTAINER_OUT_LINK }}"
+          TARGET_DERIVATION: "{{ .CONTAINER_DERIVATION_PATH }}"
           OUTPUT_DIR: "target/sbom-container"
 
   build:internal:sbom-for-derivation:
@@ -104,7 +109,7 @@ tasks:
       NIXPKGS_ALLOW_UNFREE: "1"
     dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .DERIVATION_APP_OUT_LINK | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .APP_DERIVATION_LINK_NAME | shellQuote }}
 
   build:container:derive:
     desc: Use Nix to package the application into a container image.
@@ -113,7 +118,7 @@ tasks:
       NIXPKGS_ALLOW_UNFREE: "1"
     dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage2-derivation-building-container.nix  --out-link {{ .DERIVATION_CONTAINER_OUT_LINK | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage2-derivation-building-container.nix  --out-link {{ .CONTAINER_DERIVATION_LINK_NAME | shellQuote }}
 
   test:
     desc: Run the native application, its derived version and then run the derived container image
@@ -133,17 +138,16 @@ tasks:
   test:app:run-derived:
     desc: Print some information about the transformed binary and run it
     vars:
-      LOCAL_DERIVATION: "target/{{ .DERIVATION_APP_OUT_LINK }}"
-      LOCAL_WRAPPER_SCRIPT: "{{ .LOCAL_DERIVATION }}/bin/{{ .APP_BINARY_NAME }}-wrapper"
-      LOCAL_BINARY_IN_LIBEXEC: "{{ .LOCAL_DERIVATION }}/libexec/{{ .APP_BINARY_NAME }}"
+      LOCAL_WRAPPER_SCRIPT: "{{ .APP_DERIVATION_PATH }}/bin/{{ .APP_BINARY_NAME }}-wrapper"
+      LOCAL_BINARY_IN_LIBEXEC: "{{ .APP_DERIVATION_PATH }}/libexec/{{ .APP_BINARY_NAME }}"
     cmds:
       - silent: true
         cmd: |
           echo
           echo "::group::Debug information"
-          echo "Closure linked by {{ .LOCAL_DERIVATION }} has following contents:"
+          echo "Closure linked by {{ .APP_DERIVATION_PATH }} has following contents:"
 
-      - cmd: nix path-info --pretty --human-readable --recursive --closure-size {{ .LOCAL_DERIVATION | shellQuote }}
+      - cmd: nix path-info --pretty --human-readable --recursive --closure-size {{ .APP_DERIVATION_PATH | shellQuote }}
       - task: print-elf-info
         vars:
           ELF_BINARY: "{{ .LOCAL_BINARY_IN_LIBEXEC }}"
@@ -160,12 +164,10 @@ tasks:
 
   test:container:run:
     desc: Load the container image, run it and remove it from local storage afterwards
-    vars:
-      IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
     cmds:
       - task: container:load
         vars:
-          IMAGE_TARBALL: "target/{{ .DERIVATION_CONTAINER_OUT_LINK }}"
+          IMAGE_TARBALL: "{{ .CONTAINER_DERIVATION_PATH }}"
       - defer:
           task: container:remove
           vars:
@@ -180,9 +182,10 @@ tasks:
 
   container:load:
     desc: Loads built container image into Podman context
-    requires:
-      vars:
-        - IMAGE_TARBALL
+    vars:
+      # Use a default value, but at the same time allow the variable to be overwritten from command line using an
+      # idiomatic name
+      IMAGE_TARBALL: "{{ .CONTAINER_DERIVATION_PATH }}"
     cmds:
       - cmd: podman load --input {{ .IMAGE_TARBALL | shellQuote }}
 
@@ -196,8 +199,6 @@ tasks:
 
   container:inspect:
     desc: Print information about the container image
-    vars:
-      IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
     cmds:
       - cmd: podman image inspect {{ .IMAGE_ID | shellQuote }}
       - cmd: podman image tree {{ .IMAGE_ID | shellQuote }}
