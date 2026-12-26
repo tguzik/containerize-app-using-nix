@@ -67,9 +67,9 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Container image details"
+          task container:load container:inspect APP_VERSION="${LOCAL_VERSION}"
           podman container ls
           podman image ls
-          task container:load container:inspect APP_VERSION="${LOCAL_VERSION}"
           echo "::endgroup::"
 
           echo "::group::Contents of target/sbom-app/sbom.cdx.json"
