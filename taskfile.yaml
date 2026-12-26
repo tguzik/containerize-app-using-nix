@@ -16,8 +16,6 @@ vars:
   APP_DERIVATION_PATH: "target/{{ .APP_DERIVATION_LINK_NAME }}"
   CONTAINER_DERIVATION_LINK_NAME: container-image.tar.gz
   CONTAINER_DERIVATION_PATH: "target/{{ .CONTAINER_DERIVATION_LINK_NAME }}"
-
-
   NIX_BUILD_FLAGS: >-
     --argstr appVersion {{ .APP_VERSION | shellQuote }}
     --argstr appBinary {{ .APP_BINARY_NAME | shellQuote }}
@@ -71,8 +69,7 @@ tasks:
       SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
     cmds:
       - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
-      - cmd: |
-          sbomnix {{ .TARGET_DERIVATION | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
+      - cmd: sbomnix {{ .TARGET_DERIVATION | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
 
   build:app:
     internal: true
@@ -141,26 +138,17 @@ tasks:
       LOCAL_WRAPPER_SCRIPT: "{{ .APP_DERIVATION_PATH }}/bin/{{ .APP_BINARY_NAME }}-wrapper"
       LOCAL_BINARY_IN_LIBEXEC: "{{ .APP_DERIVATION_PATH }}/libexec/{{ .APP_BINARY_NAME }}"
     cmds:
-      - silent: true
-        cmd: |
-          echo
-          echo "::group::Debug information"
-          echo "Closure linked by {{ .APP_DERIVATION_PATH }} has following contents:"
-
+      - cmd: echo "\n::group::Debug information\nClosure linked by {{ .APP_DERIVATION_PATH }} has following contents:"
+        silent: true
       - cmd: nix path-info --pretty --human-readable --recursive --closure-size {{ .APP_DERIVATION_PATH | shellQuote }}
       - task: print-elf-info
         vars:
           ELF_BINARY: "{{ .LOCAL_BINARY_IN_LIBEXEC }}"
-
-      - silent: true
-        cmd: echo -e ' ---- \nRunning the wrapper results in:'
-
+      - cmd: echo -e ' ---- \nRunning the wrapper results in:'
+        silent: true
       - cmd: ./{{ .LOCAL_WRAPPER_SCRIPT | shellQuote }}
-      - silent: true
-        cmd: |
-          echo
-          echo " ---- "
-          echo "::endgroup::"
+      - cmd: echo -e "\n ---- \n::endgroup::"
+        silent: true
 
   test:container:run:
     desc: Load the container image, run it and remove it from local storage afterwards
@@ -206,15 +194,12 @@ tasks:
 
   print-elf-info:
     internal: true
-    silent: true
     desc: Print technical details of a specified ELF binary
     preconditions:
       - sh: command -v ldd
         msg: ldd command not found, ensure you are in the devenv shell.
-
       - sh: command -v readelf
         msg: readelf command not found, ensure you are in the devenv shell.
-
       - sh: test -f {{ .ELF_BINARY | shellQuote }}
         msg: The ELF binary at '{{ .ELF_BINARY }}' does not exist.
     cmds:
@@ -226,5 +211,6 @@ tasks:
           echo -e "\nDynamic section:"
           readelf --lint --dynamic  {{ .ELF_BINARY | shellQuote }}
           echo
+        silent: true
 
 # eof
