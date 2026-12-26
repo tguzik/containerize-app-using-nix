@@ -62,26 +62,38 @@ jobs:
         env:
           LOCAL_VERSION: ${{ env.EFFECTIVE_VERSION }}
         run: |
+          echo "::group::Contents of the target/ directory"
+          ls -lah --recursive target/
+          echo "::endgroup::"
+
           echo "::group::Container image details"
           podman container ls
           podman image ls
           task container:load container:inspect APP_VERSION="${LOCAL_VERSION}"
           echo "::endgroup::"
 
-          echo "::group::Contents of target/sbom-app/ directory:"
-          ls -lah target/sbom-app/
+          echo "::group::Contents of target/sbom-app/sbom.cdx.json"
+          cat target/sbom-app/sbom.cdx.json
           echo "::endgroup::"
 
-          echo "::group::Contents of sbom.cdx.json"
-          cat target/sbom/sbom.cdx.json
+          echo "::group::Contents of target/sbom-app/sbom.csv"
+          cat target/sbom-app/sbom.csv
           echo "::endgroup::"
 
-          echo "::group::Contents of sbom.csv"
-          cat target/sbom/sbom.csv
+          echo "::group::Contents of target/sbom-app/sbom.spdx.json"
+          cat target/sbom-app/sbom.spdx.json
           echo "::endgroup::"
 
-          echo "::group::Contents of sbom.spdx.json"
-          cat target/sbom/sbom.spdx.json
+          echo "::group::Contents of target/sbom-container/sbom.cdx.json"
+          cat target/sbom-container/sbom.cdx.json
+          echo "::endgroup::"
+
+          echo "::group::Contents of target/sbom-container/sbom.csv"
+          cat target/sbom-container/sbom.csv
+          echo "::endgroup::"
+
+          echo "::group::Contents of target/sbom-container/sbom.spdx.json"
+          cat target/sbom-container/sbom.spdx.json
           echo "::endgroup::"
 
 # eof

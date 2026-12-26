@@ -43,8 +43,31 @@ tasks:
       - task: build:app
       - task: build:copy-files
       - task: build:app:derive
-      - task: build:app:sbom
+      - task: build:internal:sbom-for-derivation
+        vars:
+          TARGET_DERIVATION: "target/{{ .DERIVATION_APP_OUT_LINK }}"
+          OUTPUT_DIR: "target/sbom-app"
       - task: build:container:derive
+      - task: build:internal:sbom-for-derivation
+        vars:
+          TARGET_DERIVATION: "target/{{ .DERIVATION_CONTAINER_OUT_LINK }}"
+          OUTPUT_DIR: "target/sbom-container"
+
+  build:internal:sbom-for-derivation:
+    internal: true
+    desc: Generate SBOM for given derivation
+    requires:
+      vars:
+        - TARGET_DERIVATION
+        - OUTPUT_DIR
+    vars:
+      SBOM_CDX: "{{ .OUTPUT_DIR }}/sbom.cdx.json"
+      SBOM_CSV: "{{ .OUTPUT_DIR }}/sbom.csv"
+      SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
+    cmds:
+      - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
+      - cmd: |
+          sbomnix target/{{ .DERIVATION_APP_OUT_LINK | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
 
   build:app:
     internal: true
@@ -83,20 +106,6 @@ tasks:
     cmds:
       - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .DERIVATION_APP_OUT_LINK | shellQuote }}
 
-  build:app:sbom:
-    # This step can be skipped if you do not need to generate Software-Bill-Of-Materials file
-    internal: true
-    desc: Generate SBOM of the application's derivation
-    vars:
-      OUTPUT_DIR: target/sbom-app
-      SBOM_CDX: "{{ .OUTPUT_DIR }}/sbom.cdx.json"
-      SBOM_CSV: "{{ .OUTPUT_DIR }}/sbom.csv"
-      SBOM_SPDX: "{{ .OUTPUT_DIR }}/sbom.spdx.json"
-    cmds:
-      - cmd: mkdir -p {{ .OUTPUT_DIR | shellQuote }}
-      - cmd: |
-          sbomnix target/{{ .DERIVATION_APP_OUT_LINK | shellQuote }} --cdx {{ .SBOM_CDX | shellQuote }} --csv {{ .SBOM_CSV | shellQuote }} --spdx {{ .SBOM_SPDX | shellQuote }}
-
   build:container:derive:
     desc: Use Nix to package the application into a container image.
     env:
@@ -109,11 +118,11 @@ tasks:
   test:
     desc: Run the native application, its derived version and then run the derived container image
     cmds:
-      - task: test:app:run-native
+      - task: test:app:run-raw
       - task: test:app:run-derived
       - task: test:container:run
 
-  test:app:run-native:
+  test:app:run-raw:
     desc: Run the fake application to test that it works
     cmds:
       - task: print-elf-info
@@ -193,13 +202,8 @@ tasks:
       - cmd: podman image history {{ .IMAGE_ID | shellQuote }}
 
   compute-version-number:
-    vars:
-      TIMESTAMP:
-        sh: date --utc '+%Y%m%d-%H%M%S'
-      SHORT_GIT_COMMIT_ID:
-        sh: git rev-parse --short HEAD
     cmds:
-      - cmd: echo -n 1.0-{{ .TIMESTAMP | shellQuote }}-{{ .SHORT_GIT_COMMIT_ID | shellQuote }}
+      - cmd: echo -n "1.0-$(date --utc '+%Y%m%d-%H%M%S')-$(git rev-parse --short HEAD)"
 
   print-elf-info:
     internal: true
