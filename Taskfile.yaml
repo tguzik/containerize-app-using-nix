@@ -89,18 +89,6 @@ tasks:
       - cmd: gcc -Wall -Wextra -Werror  -ldl  -o {{ .LOCAL_BINARY | shellQuote }}  src/fake-app.c
       - cmd: cp  src/{{ .APP_CONFIG_FILE | shellQuote }}  target/build/
 
-  build:copy-files:
-    internal: true
-    desc: Copy Nix files describing derivations
-    sources:
-      - "src/*.nix"
-      - "src/*.lock"
-    generates:
-      - "target/*.nix"
-      - "target/*.lock"
-    cmds:
-      - cmd: cp  src/*.nix  src/*.lock  target/
-
   build:app:derive:
     # Technically this step can be skipped - we could jump straight to building the container, however it allows us to
     # test out the derivation build before building the container, isolating problematic stage.
@@ -128,9 +116,9 @@ tasks:
       #
       # Realize the derivation with the actual container image
       - cmd: |
-          nix-build  {{ .NIX_BUILD_FLAGS }}                                           \
-                     src/stage2-derivation-building-container.nix                     \
-                     --attr {{ .CONTAINER_DERIVATION_ATTR | shellQuote }}             \
+          nix-build  {{ .NIX_BUILD_FLAGS }}                                   \
+                     src/stage2-derivation-building-container.nix             \
+                     --attr {{ .CONTAINER_DERIVATION_ATTR | shellQuote }}     \
                      --out-link {{ .CONTAINER_DERIVATION_PATH | shellQuote }}
 
   test:
