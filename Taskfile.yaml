@@ -44,7 +44,6 @@ tasks:
       - task: clean
       - cmd: mkdir -p target/build/
       - task: build:app
-      - task: build:copy-files
       - task: build:app:derive
       - task: build:internal:sbom-for-derivation
         vars:
@@ -91,10 +90,12 @@ tasks:
     desc: Copy Nix files describing derivations
     sources:
       - "src/*.nix"
+      - "src/*.lock"
     generates:
       - "target/*.nix"
+      - "target/*.lock"
     cmds:
-      - cmd: cp  src/*.nix  target/
+      - cmd: cp  src/*.nix  src/*.lock  target/
 
   build:app:derive:
     # Technically this step can be skipped - we could jump straight to building the container, however it allows us to
@@ -104,9 +105,8 @@ tasks:
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
-    dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage1-derivation-with-the-app.nix  --out-link {{ .APP_DERIVATION_LINK_NAME | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  src/stage1-derivation-with-the-app.nix  --out-link target/{{ .APP_DERIVATION_LINK_NAME | shellQuote }}
 
   build:container:derive:
     internal: true
@@ -114,9 +114,8 @@ tasks:
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
-    dir: target/
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  stage2-derivation-building-container.nix  --out-link {{ .CONTAINER_DERIVATION_LINK_NAME | shellQuote }}
+      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  src/stage2-derivation-building-container.nix  --out-link target/{{ .CONTAINER_DERIVATION_LINK_NAME | shellQuote }}
 
   test:
     desc: Run the native application, its derived version and then run the derived container image

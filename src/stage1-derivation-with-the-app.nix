@@ -30,7 +30,7 @@ pkgs.stdenvNoCC.mkDerivation rec {
   version = appVersion;
 
   # Use the ./build/ directory as the source
-  src = ./build;
+  src = ../target/build;
 
   nativeBuildInputs = with pkgs; [
     # https://nixos.org/manual/nixpkgs/stable/#setup-hook-autopatchelfhook
