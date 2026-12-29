@@ -14,6 +14,10 @@ vars:
   IMAGE_ID: "{{ .APP_CONTAINER_NAME }}:{{ .APP_VERSION }}"
   APP_DERIVATION_LINK_NAME: regular-derivation-result
   APP_DERIVATION_PATH: "target/{{ .APP_DERIVATION_LINK_NAME }}"
+  CONTAINER_CONTENT_DERIVATION_ATTR: oci-image-content
+  CONTAINER_CONTENT_DERIVATION_LINK_NAME: oci-image-content
+  CONTAINER_CONTENT_DERIVATION_PATH: "target/{{ .CONTAINER_CONTENT_DERIVATION_LINK_NAME }}"
+  CONTAINER_DERIVATION_ATTR: oci-image
   CONTAINER_DERIVATION_LINK_NAME: container-image.tar.gz
   CONTAINER_DERIVATION_PATH: "target/{{ .CONTAINER_DERIVATION_LINK_NAME }}"
   NIX_BUILD_FLAGS: >-
@@ -52,7 +56,7 @@ tasks:
       - task: build:container:derive
       - task: build:internal:sbom-for-derivation
         vars:
-          TARGET_DERIVATION: "{{ .CONTAINER_DERIVATION_PATH }}"
+          TARGET_DERIVATION: "{{ .CONTAINER_CONTENT_DERIVATION_PATH }}"
           OUTPUT_DIR: "target/sbom-container"
 
   build:internal:sbom-for-derivation:
@@ -115,7 +119,19 @@ tasks:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  src/stage2-derivation-building-container.nix  --out-link target/{{ .CONTAINER_DERIVATION_LINK_NAME | shellQuote }}
+      # Realize the derivation with container image contents separately, so that we can easily genenerate the SBOM
+      - cmd: |
+          nix-build  {{ .NIX_BUILD_FLAGS }}                                           \
+                     src/stage2-derivation-building-container.nix                     \
+                     --attr {{ .CONTAINER_CONTENT_DERIVATION_ATTR | shellQuote }}     \
+                     --out-link {{ .CONTAINER_CONTENT_DERIVATION_PATH | shellQuote }}
+      #
+      # Realize the derivation with the actual container image
+      - cmd: |
+          nix-build  {{ .NIX_BUILD_FLAGS }}                                           \
+                     src/stage2-derivation-building-container.nix                     \
+                     --attr {{ .CONTAINER_DERIVATION_ATTR | shellQuote }}             \
+                     --out-link {{ .CONTAINER_DERIVATION_PATH | shellQuote }}
 
   test:
     desc: Run the native application, its derived version and then run the derived container image
@@ -151,7 +167,6 @@ tasks:
         silent: true
 
   test:container:run:
-    internal: true
     desc: Load the container image, run it and remove it from local storage afterwards
     cmds:
       - task: container:load
@@ -162,7 +177,7 @@ tasks:
           vars:
             IMAGE_ID: "{{ .IMAGE_ID }}"
       - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }}
-      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }} ls -lah /app
+      - cmd: podman run --rm  {{ .IMAGE_ID | shellQuote }} ls -lah  /  /app  /lib  /libexec
 
   clean:
     desc: Clean up artifacts
