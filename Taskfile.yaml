@@ -98,7 +98,10 @@ tasks:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
     cmds:
-      - cmd: nix-build  {{ .NIX_BUILD_FLAGS }}  src/stage1-derivation-with-the-app.nix  --out-link target/{{ .APP_DERIVATION_LINK_NAME | shellQuote }}
+      - cmd: |
+          nix-build  {{ .NIX_BUILD_FLAGS }}                             \
+                     src/stage1-derivation-with-the-app.nix             \
+                     --out-link {{ .APP_DERIVATION_PATH | shellQuote }}
 
   build:container:derive:
     internal: true
