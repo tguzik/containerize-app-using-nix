@@ -29,7 +29,7 @@ vars:
   # improve readability:
   FLAKE_OCI_LABEL_SOURCE: "https://github.com/tguzik/containerize-app-using-nix"
   FLAKE_OCI_LABEL_REF:
-    sh: git symbolic-ref --quiet HEAD
+    sh: git rev-parse --symbolic-full-name HEAD
   FLAKE_OCI_LABEL_REVISION:
     sh: git rev-parse HEAD
 
