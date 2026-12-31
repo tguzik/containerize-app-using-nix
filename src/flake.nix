@@ -3,10 +3,18 @@
 
   inputs = {
     nixpkgs.url = "nixpkgs/nixos-26.11";
+    build-directory = {
+      url = "path:./build";
+      flake = false;
+    };
   };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      build-directory,
+    }:
     let
       supportedSystems = [
         "x86_64-linux"
@@ -18,6 +26,8 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
 
+          ociName = builtins.getEnv "FLAKE_OCI_IMAGE_NAME";
+          ociTag = builtins.getEnv "FLAKE_OCI_IMAGE_TAG";
           ociLabelSource = builtins.getEnv "FLAKE_OCI_LABEL_SOURCE";
           ociLabelRef = builtins.getEnv "FLAKE_OCI_LABEL_REF";
           ociLabelRevision = builtins.getEnv "FLAKE_OCI_LABEL_REVISION";
@@ -31,13 +41,12 @@
             # Note that we're using stdenvNoCC - one of the assumptions for this recipe is that the application binary has
             # already been built.
 
-            # Define the name and the version - these are required. Since the assumption is that neither the application nor
-            # the resulting derivation will ever be uploaded anywhere you can put whatever here
+            # Define the name of this package. Since the assumption is that neither the application nor the resulting
+            # derivation will ever be uploaded anywhere you can put whatever here
             name = "fake-app";
-            version = "working-copy";
 
-            # Use the ./build/ directory as the source
-            src = ../target/build;
+            # Set the source build directory to the input we will override from command line
+            src = build-directory;
 
             nativeBuildInputs = with pkgs; [
               # https://nixos.org/manual/nixpkgs/stable/#setup-hook-autopatchelfhook
@@ -125,50 +134,44 @@
             ];
           };
 
-          oci-image = pkgs.dockerTools.buildLayeredImage {
-            name = "fake-app-container";
+          oci-image =
+            let
+              app-derivation = self.packages.${system}.derivation-with-application;
+              image-content = self.packages.${system}.oci-image-content;
+            in
+            pkgs.dockerTools.buildLayeredImage {
+              name = ociName;
+              tag = ociTag;
+              architecture = "amd64";
+              contents = image-content;
 
-            # We may consider setting the container tag through environment variables at some later date - doing
-            # so would require updating a fair bit of the scripting that currently expects a static value.
-            tag = "working-copy";
+              # Commands to run when building the image. These are mostly up to the specific application.
+              # In this case we're just being fancy and create a specific, predictable directory (/app) with symlinks to the
+              # app (the actual app, not the wrapper script) and its config -- the users of this container image may then use
+              # bind mount to swap the configuration file.
+              enableFakechroot = true;
+              fakeRootCommands = ''
+                mkdir -p  /app
+                ln -s  "${app-derivation}/libexec/${appBinary}"      "/app/${appBinary}"
+                ln -s  "${app-derivation}/libexec/${appConfigFile}"  "/app/${appConfigFile}"
+              '';
 
-            # Mark which architecture this image is for. This variable has defaults, we're just being explicit.
-            architecture = "amd64";
-
-            contents = self.packages.${system}.oci-image-content;
-
-            # Commands to run when building the image. These are mostly up to the specific application.
-            # In this case we're just being fancy and create a specific, predictable directory (/app) with symlinks to the
-            # app (the actual app, not the wrapper script) and its config -- the users of this container image may then use
-            # bind mount to swap the configuration file.
-            enableFakechroot = true;
-            fakeRootCommands = ''
-              mkdir -p  /app
-              ln -s  "${
-                self.packages.${system}.derivation-with-application
-              }/libexec/${appBinary}"      "/app/${appBinary}"
-              ln -s  "${
-                self.packages.${system}.derivation-with-application
-              }/libexec/${appConfigFile}"  "/app/${appConfigFile}"
-            '';
-
-            # Default runtime configuration embedded in the container
-            config = {
-              WorkingDir = "/app";
-              Cmd = [ "/app/${appBinary}" ];
-              Labels = {
-                # Optional labels to identify the image. The key names follow the OCI convention:
-                # https://github.com/opencontainers/image-spec/blob/main/annotations.md
-                "org.opencontainers.image.source" = ociLabelSource;
-                "org.opencontainers.image.revision" = ociLabelRevision;
-                "org.opencontainers.image.ref.name" = ociLabelRef;
-                "org.opencontainers.image.title" = "fake-app-container";
-                "org.opencontainers.image.description" =
-                  "Recipe: Containerize native app using tooling from nixpkgs";
-                "org.opencontainers.image.licenses" = "unfree";
+              # Default runtime configuration embedded in the container
+              config = {
+                WorkingDir = "/app";
+                Cmd = [ "/app/${appBinary}" ];
+                Labels = {
+                  # Optional labels to identify the image. The key names follow the OCI convention:
+                  # https://github.com/opencontainers/image-spec/blob/main/annotations.md
+                  "org.opencontainers.image.source" = ociLabelSource;
+                  "org.opencontainers.image.revision" = ociLabelRevision;
+                  "org.opencontainers.image.ref.name" = ociLabelRef;
+                  "org.opencontainers.image.title" = "fake-app-container";
+                  "org.opencontainers.image.description" = "Recipe: Containerize app using nixpkgs";
+                  "org.opencontainers.image.licenses" = "unfree";
+                };
               };
             };
-          };
         }
       );
     };

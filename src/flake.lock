@@ -1,5 +1,17 @@
 {
   "nodes": {
+    "build-directory": {
+      "flake": false,
+      "locked": {
+        "path": "./build",
+        "type": "path"
+      },
+      "original": {
+        "path": "./build",
+        "type": "path"
+      },
+      "parent": []
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1798627441,
@@ -16,6 +28,7 @@
     },
     "root": {
       "inputs": {
+        "build-directory": "build-directory",
         "nixpkgs": "nixpkgs"
       }
     }
