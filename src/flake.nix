@@ -26,13 +26,14 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
 
+          # These require impure flake evaluation:
           ociName = builtins.getEnv "FLAKE_OCI_IMAGE_NAME";
           ociTag = builtins.getEnv "FLAKE_OCI_IMAGE_TAG";
           ociLabelSource = builtins.getEnv "FLAKE_OCI_LABEL_SOURCE";
           ociLabelRef = builtins.getEnv "FLAKE_OCI_LABEL_REF";
           ociLabelRevision = builtins.getEnv "FLAKE_OCI_LABEL_REVISION";
 
-          # These two are pulled up here to avoid duplication
+          # These two are pulled up here to avoid duplication:
           appBinary = "app.bin";
           appConfigFile = "fake-config-file.conf";
         in
