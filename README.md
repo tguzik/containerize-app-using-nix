@@ -15,9 +15,11 @@ application can be virtually anything:
 [^1]: Containers more of a convenience mechanism than a security one. Malicious application can break out of a
 container - if you are looking for a secure containment you might want to run the code in a lightweight Virtual Machine
 like Firecracker.
+
 [^2]: Depending on the exact need, this may be also achieved using Nix flakes and by running the application using a
 separate, dedicated user account (there are cons to this solution too, like more difficult CPU/RAM quota management).
-Containers are not the only way - make sure you pick the right solution for _your_ problem.
+Point is, containers are not the only way - make sure you pick the right solution for _your_ problem.
+
 [^3]: In this solution you could just mount the file with the secret, but if you wanted to avoid containers and
 use "plain" NixOS you might want to look into solutions like [sops-nix](https://github.com/mic92/sops-nix)
 or [SecretSpec](https://devenv.sh/blog/2025/07/21/announcing-secretspec-declarative-secrets-management/).
@@ -35,7 +37,7 @@ Additionally, this recipe assumes following complications:
     one feature of building a container, without rewriting the whole CI._
 * The application is compiled down to native code:
   * _If the application was compiled to an intermediate format (e.g. Java) or just needed a runtime (e.g. JavaScript,
-    Python), we could just use a distroless base image with the runtime instead. Similarily, if the application was
+    Python), we could just use a distroless base image with the runtime instead. Similarly, if the application was
     compiled statically (e.g. Go, Rust\*), we could just use a scratch base image instead._
   * _This recipe uses a placeholder hello-world-level C application to satisfy this complication._
 * The application needs to be able to dynamically load commonly available shared libraries from a known set:
@@ -77,16 +79,25 @@ acquired via [DevEnv shell](https://devenv.sh/) - see the file `devenv.nix` for 
 > The pipeline is in the `Taskfile.yaml`
 
 Assuming the application is already compiled and linked into an executable, this recipe will build the container image
-will be built in two stages:
+will be built in three stages:
 
 1. The first stage is building the derivation with the application itself, its dependencies (including shared
-   libraries) and metadata to mark the application as unfree:
+   libraries) and metadata to mark the application as unfree (`[$] nix build ./src#derivation-with-application`):
    * In this derivation, the simulated application is treated as just another package in `/nix/store`, without any
      special treatment (out-of-store links, secrets management etc.).
    * The derivation built in this stage would be sufficient to run this application on Nix-enabled Linux systems,
      however since we want to build a container image for greater portability...
-2. The second stage is a _separate_ derivation that builds a container image using the _first_ derivation and then
-   adding utilities like a shell:
+2. The second stage is building a _separate_ derivation defined in the same flake that contains the packages that will
+   be included in the final container image (`[$] nix build ./src#oci-image-content`):
+   * This stage includes the first stage (`derivation-with-application`), utilities and a shell.
+   * This stage is used to build the Software-Bill-Of-Materials (SBOM) of the container image - the final container
+     image does not add any packages besides what is defined here.
+   * Technically we could skip building this stage as a discrete step - Nix would have realized it anyway when
+     realizing the third stage. The reason why it has been left in is that it builds a symlink to a directory tree
+     that will end up in the container image, allowing an easy way to browse and inspect the contents (sans the
+     results of the final `fakeRootCommands`).
+3. The third stage is _yet another_ derivation defined in the same flake that builds the container image using previous
+   two derivations and applies final assembly commands (`[$] nix build ./src#oci-image`):
    * This stage builds a `.tar.gz` file containing the layers of the container image. Once loaded via `podman load` they
      can be run using ordinary `podman run ..` command or pushed using ordinary `podman push ..`.
    * In addition to basic container setup, this stage also creates directory `/app` in the container with symlinks
@@ -101,10 +112,8 @@ This repository contains a GitHub Actions workflow that executes all steps from 
 information. Reviewing the log from the latest build on the main branch is highly encouraged - it will get you up
 to speed with what is actually going on.
 
-Obviously this isn't the only way to do it. For starters both derivations could be squeezed into a single file/nix
-lambda, however I felt that the recipe would be easier to understand when they aren't.
-
-<!-- TODO: Expand this section, i guess? -->
+Obviously this isn't the only way to do it, but this seems to balance the technical aspects with the ability to
+understand the process.
 
 ## Running produced container image
 
