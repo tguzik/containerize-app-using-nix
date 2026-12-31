@@ -21,11 +21,17 @@ vars:
   CONTAINER_DERIVATION_LINK_NAME: container-image.tar.gz
   CONTAINER_DERIVATION_PATH: "target/{{ .CONTAINER_DERIVATION_LINK_NAME }}"
   NIX_BUILD_FLAGS: >-
-    --argstr appVersion {{ .APP_VERSION | shellQuote }}
-    --argstr appBinary {{ .APP_BINARY_NAME | shellQuote }}
-    --argstr appConfigFile {{ .APP_CONFIG_FILE | shellQuote }}
-    --argstr appImageName {{ .APP_CONTAINER_NAME | shellQuote }}
+    --impure
+    --override-input build-directory "path:$(realpath ./target/build)"
     {{if .DEBUG}}--verbose{{end}}
+  #
+  # While these could be declared as global environment variables, we are setting them explicitly to
+  # improve readability:
+  FLAKE_OCI_LABEL_SOURCE: "https://github.com/tguzik/containerize-app-using-nix"
+  FLAKE_OCI_LABEL_REF:
+    sh: git rev-parse --symbolic-full-name HEAD
+  FLAKE_OCI_LABEL_REVISION:
+    sh: git rev-parse HEAD
 
 tasks:
   default:
@@ -97,11 +103,15 @@ tasks:
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
+      #
+      # Environment variables that set the metadata of the produced container image:
+      FLAKE_OCI_IMAGE_NAME: "{{ .APP_CONTAINER_NAME }}"
+      FLAKE_OCI_IMAGE_TAG: "{{ .APP_VERSION }}"
+      FLAKE_OCI_LABEL_SOURCE: "{{ .FLAKE_OCI_LABEL_SOURCE }}"
+      FLAKE_OCI_LABEL_REF: "{{ .FLAKE_OCI_LABEL_REF }}"
+      FLAKE_OCI_LABEL_REVISION: "{{ .FLAKE_OCI_LABEL_REVISION }}"
     cmds:
-      - cmd: |
-          nix-build  {{ .NIX_BUILD_FLAGS }}                             \
-                     src/stage1-derivation-with-the-app.nix             \
-                     --out-link {{ .APP_DERIVATION_PATH | shellQuote }}
+      - cmd: nix build {{ .NIX_BUILD_FLAGS }}  ./src#derivation-with-application  --out-link {{ .APP_DERIVATION_PATH | shellQuote }}
 
   build:container:derive:
     internal: true
@@ -109,20 +119,19 @@ tasks:
     env:
       # The placeholder application in this application is marked to have unfree license
       NIXPKGS_ALLOW_UNFREE: "1"
+      #
+      # Environment variables that set the metadata of the produced container image:
+      FLAKE_OCI_IMAGE_NAME: "{{ .APP_CONTAINER_NAME }}"
+      FLAKE_OCI_IMAGE_TAG: "{{ .APP_VERSION }}"
+      FLAKE_OCI_LABEL_SOURCE: "{{ .FLAKE_OCI_LABEL_SOURCE }}"
+      FLAKE_OCI_LABEL_REF: "{{ .FLAKE_OCI_LABEL_REF }}"
+      FLAKE_OCI_LABEL_REVISION: "{{ .FLAKE_OCI_LABEL_REVISION }}"
     cmds:
-      # Realize the derivation with container image contents separately, so that we can easily genenerate the SBOM
-      - cmd: |
-          nix-build  {{ .NIX_BUILD_FLAGS }}                                           \
-                     src/stage2-derivation-building-container.nix                     \
-                     --attr {{ .CONTAINER_CONTENT_DERIVATION_ATTR | shellQuote }}     \
-                     --out-link {{ .CONTAINER_CONTENT_DERIVATION_PATH | shellQuote }}
+      # Realize the derivation with container image contents separately, so that we can easily generate the SBOM
+      - cmd: nix build {{ .NIX_BUILD_FLAGS }}  ./src#oci-image-content  --out-link {{ .CONTAINER_CONTENT_DERIVATION_PATH | shellQuote }}
       #
       # Realize the derivation with the actual container image
-      - cmd: |
-          nix-build  {{ .NIX_BUILD_FLAGS }}                                   \
-                     src/stage2-derivation-building-container.nix             \
-                     --attr {{ .CONTAINER_DERIVATION_ATTR | shellQuote }}     \
-                     --out-link {{ .CONTAINER_DERIVATION_PATH | shellQuote }}
+      - cmd: nix build {{ .NIX_BUILD_FLAGS }}  ./src#oci-image  --out-link {{ .CONTAINER_DERIVATION_PATH | shellQuote }}
 
   test:
     desc: Run the native application, its derived version and then run the derived container image

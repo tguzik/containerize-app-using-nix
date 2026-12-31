@@ -16,8 +16,8 @@
   # https://devenv.sh/packages/
   # https://search.nixos.org/packages
   packages = with pkgs; [
-    git
-    gnupg
+    git # https://git-scm.com/ # Distributed version control system
+    gnupg # https://gnupg.org/ # Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation
     go-task # https://taskfile.dev/ # Task runner / simpler Make alternative written in Go
     sbomnix # https://github.com/tiiuae/sbomnix # Utilities to help with software supply chain challenges on nix targets
 
